@@ -38,7 +38,6 @@ struct GamepadState {
     unsigned char lt, rt;
 };
 
-
 struct DualSenseOutputReport{
     uint8_t validFlag0;
     uint8_t validFlag1;
@@ -152,6 +151,12 @@ public:
 
     void updatePointerRegionLock();
 
+    void applyCursorVisibility();
+
+    void setAlwaysShowCursor(bool enabled);
+
+    bool isAlwaysShowCursor() { return m_AlwaysShowCursor; }
+
     static
     QString getUnmappedGamepads();
 
@@ -168,6 +173,8 @@ private:
         KeyComboTogglePointerRegionLock,
         KeyComboQuitAndExit,
         KeyComboToggleKeyboardGrab,
+        KeyComboToggleMetalFx,
+        KeyComboToggleFrameGen,
         KeyComboMax
     };
 
@@ -240,6 +247,8 @@ private:
     int m_StreamWidth;
     int m_StreamHeight;
     bool m_AbsoluteMouseMode;
+    bool m_MapCmdToCtrl;
+    bool m_AlwaysShowCursor;
     bool m_AbsoluteTouchMode;
     bool m_DisabledTouchFeedback;
 

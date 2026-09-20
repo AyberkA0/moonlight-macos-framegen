@@ -161,7 +161,8 @@ macx {
         CONFIG += discord-rpc libplacebo
     }
 
-    LIBS += -lobjc -framework VideoToolbox -framework AVFoundation -framework CoreVideo -framework CoreGraphics -framework CoreMedia -framework AppKit -framework Metal -framework QuartzCore
+    LIBS += -lobjc -framework VideoToolbox -framework AVFoundation -framework CoreVideo -framework CoreGraphics -framework CoreMedia -framework AppKit -framework Metal -framework MetalKit -framework QuartzCore -framework MetalFX -framework Vision -framework MetalPerformanceShaders
+    QMAKE_MACOSX_DEPLOYMENT_TARGET = 13.0
     CONFIG += ffmpeg
 }
 

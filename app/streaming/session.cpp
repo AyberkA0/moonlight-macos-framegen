@@ -274,7 +274,6 @@ void Session::clSetAdaptiveTriggers(uint16_t controllerNumber, uint8_t eventFlag
     SDL_PushEvent(&setControllerLEDEvent);
 }
 
-
 bool Session::chooseDecoder(StreamingPreferences::VideoDecoderSelection vds,
                             StreamingPreferences::RendererSelection renderer,
                             SDL_Window* window, int videoFormat, int width, int height,
@@ -454,7 +453,6 @@ void Session::getDecoderInfo(SDL_Window* window,
 
         return;
     }
-
 
 #if 0 // See AV1 comment at the top of this function
     if (chooseDecoder(StreamingPreferences::VDS_FORCE_HARDWARE,
@@ -659,6 +657,12 @@ bool Session::initialize(QQuickWindow* qtWindow)
     m_StreamConfig.width = m_Preferences->width;
     m_StreamConfig.height = m_Preferences->height;
 
+    if (m_Preferences->enableMetalFx &&
+        m_Preferences->metalFxSourceWidth > 0 && m_Preferences->metalFxSourceHeight > 0) {
+        m_StreamConfig.width = m_Preferences->metalFxSourceWidth;
+        m_StreamConfig.height = m_Preferences->metalFxSourceHeight;
+    }
+
     int x, y, width, height;
     getWindowDimensions(x, y, width, height);
 
@@ -679,6 +683,17 @@ bool Session::initialize(QQuickWindow* qtWindow)
     m_VideoCallbacks.setup = drSetup;
 
     m_StreamConfig.fps = m_Preferences->fps;
+#if defined(Q_OS_DARWIN)
+    if (m_Preferences->frameGenMode != StreamingPreferences::FG_MODE_OFF) {
+        int hostFps = (m_Preferences->frameGenSourceFps > 0) ? m_Preferences->frameGenSourceFps : 30;
+        if (hostFps > 0) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "Frame Generation active: requesting %d FPS from host for %d FPS target presentation",
+                        hostFps, m_Preferences->fps);
+            m_StreamConfig.fps = hostFps;
+        }
+    }
+#endif
     m_StreamConfig.bitrate = m_Preferences->bitrateKbps;
 
 #ifndef STEAM_LINK
@@ -1249,7 +1264,6 @@ bool Session::validateLaunch(SDL_Window* testWindow)
 
     return true;
 }
-
 
 class DeferredSessionCleanupTask : public QRunnable
 {

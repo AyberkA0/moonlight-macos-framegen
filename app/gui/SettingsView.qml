@@ -37,6 +37,14 @@ Flickable {
         return false
     }
 
+    function updateBitrateIfAuto() {
+        if (StreamingPreferences.autoAdjustBitrate) {
+            var defaultBitrate = StreamingPreferences.effectiveDefaultBitrate
+            StreamingPreferences.bitrateKbps = defaultBitrate
+            slider.value = defaultBitrate
+        }
+    }
+
     NumberAnimation on contentY {
         id: autoScrollAnimation
         duration: 100
@@ -281,13 +289,7 @@ Flickable {
                                 StreamingPreferences.width = selectedWidth
                                 StreamingPreferences.height = selectedHeight
 
-                                if (StreamingPreferences.autoAdjustBitrate) {
-                                    StreamingPreferences.bitrateKbps = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
-                                                                                                              StreamingPreferences.height,
-                                                                                                              StreamingPreferences.fps,
-                                                                                                              StreamingPreferences.enableYUV444);
-                                    slider.value = StreamingPreferences.bitrateKbps
-                                }
+                                updateBitrateIfAuto()
                             }
 
                             lastIndexValue = currentIndex
@@ -449,13 +451,7 @@ Flickable {
                             if (StreamingPreferences.fps !== selectedFps) {
                                 StreamingPreferences.fps = selectedFps
 
-                                if (StreamingPreferences.autoAdjustBitrate) {
-                                    StreamingPreferences.bitrateKbps = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
-                                                                                                              StreamingPreferences.height,
-                                                                                                              StreamingPreferences.fps,
-                                                                                                              StreamingPreferences.enableYUV444);
-                                    slider.value = StreamingPreferences.bitrateKbps
-                                }
+                                updateBitrateIfAuto()
                             }
 
                             lastIndexValue = currentIndex
@@ -715,10 +711,10 @@ Flickable {
 
                     Button {
                         id: resetBitrateButton
-                        text: qsTr("Use Default (%1 Mbps)").arg(StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444) / 1000.0)
-                        visible: StreamingPreferences.bitrateKbps !== StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444)
+                        text: qsTr("Use Default (%1 Mbps)").arg(StreamingPreferences.effectiveDefaultBitrate / 1000.0)
+                        visible: StreamingPreferences.bitrateKbps !== StreamingPreferences.effectiveDefaultBitrate
                         onClicked: {
-                            var defaultBitrate = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width, StreamingPreferences.height, StreamingPreferences.fps, StreamingPreferences.enableYUV444)
+                            var defaultBitrate = StreamingPreferences.effectiveDefaultBitrate
                             StreamingPreferences.bitrateKbps = defaultBitrate
                             StreamingPreferences.autoAdjustBitrate = true
                             slider.value = defaultBitrate
@@ -754,7 +750,6 @@ Flickable {
                                          val: StreamingPreferences.WM_WINDOWED
                                      })
 
-
                         // Set the recommended option based on the OS
                         for (var i = 0; i < model.count; i++) {
                             var thisWm = model.get(i).val;
@@ -767,7 +762,6 @@ Flickable {
 
                         return model
                     }
-
 
                     // This is used on initialization and upon retranslation
                     function reinitialize() {
@@ -849,27 +843,319 @@ Flickable {
                     }
                 }
 
-                CheckBox {
-                    id: enableHdr
+                Column {
                     width: parent.width
-                    text: qsTr("Enable HDR")
-                    font.pointSize: 12
+                    spacing: 5
+                    visible: Qt.platform.os === "osx"
 
-                    enabled: SystemProperties.supportsHdr
-                    checked: enabled && StreamingPreferences.enableHdr
-                    onCheckedChanged: {
-                        StreamingPreferences.enableHdr = checked
+                    CheckBox {
+                        id: enableMetalFx
+                        width: parent.width
+                        text: qsTr("Apple Silicon MetalFX Spatial Upscaling")
+                        font.pointSize: 12
+                        checked: StreamingPreferences.enableMetalFx
+                        onCheckedChanged: {
+                            if (StreamingPreferences.enableMetalFx !== checked) {
+                                StreamingPreferences.enableMetalFx = checked
+                                updateBitrateIfAuto()
+                            }
+                        }
+
+                        ToolTip.delay: 1000
+                        ToolTip.timeout: 5000
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Ask the host for a lower resolution and upscale it locally with Apple MetalFX, so the same bitrate buys more detail per pixel. Press Ctrl+Option+Shift+U while streaming to cycle Off / MetalFX / Apple VT.")
                     }
 
-                    // Updating StreamingPreferences.videoCodecConfig is handled above
+                    Label {
+                        width: parent.width
+                        visible: enableMetalFx.checked
+                        text: {
+                            var outW = StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920
+                            var outH = StreamingPreferences.height > 0 ? StreamingPreferences.height : 1080
+                            var srcW = StreamingPreferences.metalFxSourceWidth > 0 ? StreamingPreferences.metalFxSourceWidth : outW
+                            var srcH = StreamingPreferences.metalFxSourceHeight > 0 ? StreamingPreferences.metalFxSourceHeight : outH
+                            if (srcW === outW && srcH === outH) {
+                                return qsTr("Host streams %1x%2 - same as the output, so MetalFX has nothing to upscale. Pick a preset below to actually save bandwidth.").arg(srcW).arg(srcH)
+                            }
+                            return qsTr("Host streams %1x%2, MetalFX upscales it to %3x%4 (%5x).")
+                                .arg(srcW).arg(srcH).arg(outW).arg(outH).arg((outW / srcW).toFixed(2))
+                        }
+                        font.pointSize: 9
+                        wrapMode: Text.Wrap
+                        color: "silver"
+                    }
 
-                    ToolTip.delay: 1000
-                    ToolTip.timeout: 5000
-                    ToolTip.visible: hovered
-                    ToolTip.text: enabled ?
-                                      qsTr("The stream will be HDR-capable, but some games may require an HDR monitor on your host PC to enable HDR mode.")
-                                    :
-                                      qsTr("HDR streaming is not supported on this PC.")
+                    Label {
+                        width: parent.width
+                        text: qsTr("Upscaling Source Resolution")
+                        font.pointSize: 11
+                        visible: enableMetalFx.checked
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: qsTr("The resolution requested from the host. The output size still follows your Resolution selection below. 0x0 means no downscale at all.")
+                        font.pointSize: 9
+                        wrapMode: Text.Wrap
+                        visible: enableMetalFx.checked
+                    }
+
+                    RowLayout {
+                        id: metalFxScaleRow
+                        visible: enableMetalFx.checked
+                        spacing: 6
+
+                        function applyPresetScale(scale) {
+                            var baseW = StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920
+                            var baseH = StreamingPreferences.height > 0 ? StreamingPreferences.height : 1080
+                            var w = Math.round((baseW * scale) / 2) * 2
+                            var h = Math.round((baseH * scale) / 2) * 2
+                            StreamingPreferences.metalFxSourceWidth = w
+                            StreamingPreferences.metalFxSourceHeight = h
+                            metalFxWidthField.text = "" + w
+                            metalFxHeightField.text = "" + h
+                            updateBitrateIfAuto()
+                        }
+
+                        TextField {
+                            id: metalFxWidthField
+                            maximumLength: 5
+                            implicitWidth: 70
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            validator: IntValidator{bottom: 0; top: 8192}
+                            text: StreamingPreferences.metalFxSourceWidth > 0 ? ""+StreamingPreferences.metalFxSourceWidth : ""
+                            placeholderText: "0"
+
+                            onEditingFinished: {
+                                var val = text ? parseInt(text) : 0
+                                if (StreamingPreferences.metalFxSourceWidth !== val) {
+                                    StreamingPreferences.metalFxSourceWidth = val
+                                    updateBitrateIfAuto()
+                                }
+                            }
+                        }
+
+                        Label {
+                            text: "x"
+                            font.bold: true
+                        }
+
+                        TextField {
+                            id: metalFxHeightField
+                            maximumLength: 5
+                            implicitWidth: 70
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            validator: IntValidator{bottom: 0; top: 8192}
+                            text: StreamingPreferences.metalFxSourceHeight > 0 ? ""+StreamingPreferences.metalFxSourceHeight : ""
+                            placeholderText: "0"
+
+                            onEditingFinished: {
+                                var val = text ? parseInt(text) : 0
+                                if (StreamingPreferences.metalFxSourceHeight !== val) {
+                                    StreamingPreferences.metalFxSourceHeight = val
+                                    updateBitrateIfAuto()
+                                }
+                            }
+                        }
+
+                        Button {
+                            text: "0.4x"
+                            font.pointSize: 10
+                            leftPadding: 8
+                            rightPadding: 8
+                            highlighted: StreamingPreferences.metalFxSourceWidth ===
+                                         Math.round(((StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920) * 0.4) / 2) * 2
+                            onClicked: metalFxScaleRow.applyPresetScale(0.4)
+                            ToolTip.delay: 500
+                            ToolTip.timeout: 4000
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Set to 0.4x of stream resolution (%1x%2)")
+                                .arg(Math.round(((StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920) * 0.4) / 2) * 2)
+                                .arg(Math.round(((StreamingPreferences.height > 0 ? StreamingPreferences.height : 1080) * 0.4) / 2) * 2)
+                        }
+
+                        Button {
+                            text: "0.5x"
+                            font.pointSize: 10
+                            leftPadding: 8
+                            rightPadding: 8
+                            highlighted: StreamingPreferences.metalFxSourceWidth ===
+                                         Math.round(((StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920) * 0.5) / 2) * 2
+                            onClicked: metalFxScaleRow.applyPresetScale(0.5)
+                            ToolTip.delay: 500
+                            ToolTip.timeout: 4000
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Set to 0.5x of stream resolution (%1x%2)")
+                                .arg(Math.round(((StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920) * 0.5) / 2) * 2)
+                                .arg(Math.round(((StreamingPreferences.height > 0 ? StreamingPreferences.height : 1080) * 0.5) / 2) * 2)
+                        }
+
+                        Button {
+                            text: "0.75x"
+                            font.pointSize: 10
+                            leftPadding: 8
+                            rightPadding: 8
+                            highlighted: StreamingPreferences.metalFxSourceWidth ===
+                                         Math.round(((StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920) * 0.75) / 2) * 2
+                            onClicked: metalFxScaleRow.applyPresetScale(0.75)
+                            ToolTip.delay: 500
+                            ToolTip.timeout: 4000
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Set to 0.75x of stream resolution (%1x%2)")
+                                .arg(Math.round(((StreamingPreferences.width > 0 ? StreamingPreferences.width : 1920) * 0.75) / 2) * 2)
+                                .arg(Math.round(((StreamingPreferences.height > 0 ? StreamingPreferences.height : 1080) * 0.75) / 2) * 2)
+                        }
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: qsTr("Frame Generation (macOS 26+)")
+                        font.pointSize: 12
+                    }
+
+                    AutoResizingComboBox {
+                        id: frameGenModeComboBox
+                        property int currentModeValue: 0
+
+                        textRole: "text"
+                        model: ListModel {
+                            id: frameGenModeModel
+                            ListElement { text: qsTr("Off - host FPS only"); val: 0 }
+                            ListElement { text: qsTr("MetalFX"); val: 4 }
+                            ListElement { text: qsTr("Apple VT low-latency"); val: 3 }
+                        }
+
+                        Component.onCompleted: {
+                            for (var i = 0; i < frameGenModeModel.count; i++) {
+                                if (frameGenModeModel.get(i).val === StreamingPreferences.frameGenMode) {
+                                    currentIndex = i
+                                    break
+                                }
+                            }
+                            currentModeValue = frameGenModeModel.get(currentIndex).val
+                            recalculateWidth()
+                        }
+
+                        onActivated: {
+                            currentModeValue = frameGenModeModel.get(currentIndex).val
+                            StreamingPreferences.frameGenMode = currentModeValue
+                            updateBitrateIfAuto()
+                        }
+
+                        ToolTip.delay: 1000
+                        ToolTip.timeout: 8000
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Generates in-between frames locally so the host can stream at a lower FPS. MetalFX is the engine that actually helps; the Apple VT one is kept for comparison and produces softer frames. Press Ctrl+Option+Shift+G while streaming to cycle Off / MetalFX / Apple VT.")
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: qsTr("Frame Generation Source FPS")
+                        font.pointSize: 11
+                        visible: frameGenModeComboBox.currentModeValue !== 0
+                    }
+
+                    Label {
+                        width: parent.width
+                        text: qsTr("The FPS requested from the host stream. MetalFX generates intermediate frames to reach your target display FPS.")
+                        font.pointSize: 9
+                        wrapMode: Text.Wrap
+                        visible: frameGenModeComboBox.currentModeValue !== 0
+                    }
+
+                    RowLayout {
+                        id: frameGenFpsRow
+                        visible: frameGenModeComboBox.currentModeValue !== 0
+                        spacing: 6
+
+                        TextField {
+                            id: frameGenFpsField
+                            maximumLength: 3
+                            implicitWidth: 70
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            validator: IntValidator{bottom: 10; top: 240}
+                            text: StreamingPreferences.frameGenSourceFps > 0 ? "" + StreamingPreferences.frameGenSourceFps : "30"
+                            placeholderText: "30"
+
+                            onEditingFinished: {
+                                var val = text ? parseInt(text) : 30
+                                if (StreamingPreferences.frameGenSourceFps !== val) {
+                                    StreamingPreferences.frameGenSourceFps = val
+                                    updateBitrateIfAuto()
+                                }
+                            }
+                        }
+
+                        Label {
+                            text: qsTr("FPS")
+                            font.bold: true
+                        }
+
+                        Button {
+                            text: "30"
+                            font.pointSize: 10
+                            leftPadding: 8
+                            rightPadding: 8
+                            onClicked: {
+                                StreamingPreferences.frameGenSourceFps = 30
+                                frameGenFpsField.text = "30"
+                                updateBitrateIfAuto()
+                            }
+                        }
+
+                        Button {
+                            text: "40"
+                            font.pointSize: 10
+                            leftPadding: 8
+                            rightPadding: 8
+                            onClicked: {
+                                StreamingPreferences.frameGenSourceFps = 40
+                                frameGenFpsField.text = "40"
+                                updateBitrateIfAuto()
+                            }
+                        }
+
+                        Button {
+                            text: "60"
+                            font.pointSize: 10
+                            leftPadding: 8
+                            rightPadding: 8
+                            onClicked: {
+                                StreamingPreferences.frameGenSourceFps = 60
+                                frameGenFpsField.text = "60"
+                                updateBitrateIfAuto()
+                            }
+                        }
+
+                        Button {
+                            text: qsTr("½ Target (%1)").arg(Math.max(15, Math.round(StreamingPreferences.fps / 2)))
+                            font.pointSize: 10
+                            leftPadding: 8
+                            rightPadding: 8
+                            onClicked: {
+                                var halfVal = Math.max(15, Math.round(StreamingPreferences.fps / 2))
+                                StreamingPreferences.frameGenSourceFps = halfVal
+                                frameGenFpsField.text = "" + halfVal
+                                updateBitrateIfAuto()
+                            }
+                        }
+                    }
+
+                    Label {
+                        width: parent.width
+                        visible: frameGenModeComboBox.currentModeValue !== 0
+                        text: {
+                            var srcFps = StreamingPreferences.frameGenSourceFps > 0 ? StreamingPreferences.frameGenSourceFps : 30
+                            var mult = (StreamingPreferences.fps / srcFps).toFixed(1)
+                            var engine = frameGenModeComboBox.currentModeValue === 3 ? qsTr("Apple VT") : qsTr("MetalFX")
+                            return qsTr("The host will stream at %1 FPS and %2 fills in the gaps up to %3 FPS on screen (%4x). Note that your display is the ceiling: on a 60 Hz screen this halves the number of real frames, so it only pays off when the host cannot reach %3 FPS on its own. Takes effect on the next stream.")
+                                .arg(srcFps).arg(engine).arg(StreamingPreferences.fps).arg(mult)
+                        }
+                        font.pointSize: 9
+                        wrapMode: Text.Wrap
+                        color: "silver"
+                    }
                 }
             }
         }
@@ -931,7 +1217,6 @@ Flickable {
                         StreamingPreferences.audioConfig = audioListModel.get(currentIndex).val
                     }
                 }
-
 
                 CheckBox {
                     id: audioPcCheck
@@ -1462,6 +1747,41 @@ Flickable {
                         StreamingPreferences.reverseScrollDirection = checked
                     }
                 }
+
+                CheckBox {
+                    id: alwaysShowCursorCheck
+                    hoverEnabled: true
+                    width: parent.width
+                    text: qsTr("Always show the mouse cursor")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.alwaysShowCursor
+                    onCheckedChanged: {
+                        StreamingPreferences.alwaysShowCursor = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 5000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Keeps your local mouse cursor visible while streaming instead of hiding it. You can also toggle this during a stream with Ctrl+Option+Shift+C.")
+                }
+
+                CheckBox {
+                    id: mapCmdToCtrlCheck
+                    hoverEnabled: true
+                    visible: SystemProperties.isDarwin
+                    width: parent.width
+                    text: qsTr("Send Command key as Control")
+                    font.pointSize: 12
+                    checked: StreamingPreferences.mapCmdToCtrl
+                    onCheckedChanged: {
+                        StreamingPreferences.mapCmdToCtrl = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 5000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Sends ⌘ to the host as Control, so shortcuts like ⌘C and ⌘V work as Ctrl+C and Ctrl+V on a Windows PC. Takes effect the next time you start a stream.")
+                }
             }
         }
 
@@ -1550,6 +1870,27 @@ Flickable {
             Column {
                 anchors.fill: parent
                 spacing: 5
+
+                CheckBox {
+                    id: enableHdr
+                    width: parent.width
+                    text: qsTr("Enable HDR")
+                    font.pointSize: 12
+
+                    enabled: SystemProperties.supportsHdr
+                    checked: enabled && StreamingPreferences.enableHdr
+                    onCheckedChanged: {
+                        StreamingPreferences.enableHdr = checked
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 5000
+                    ToolTip.visible: hovered
+                    ToolTip.text: enabled ?
+                                      qsTr("The stream will be HDR-capable, but some games may require an HDR monitor on your host PC to enable HDR mode.")
+                                    :
+                                      qsTr("HDR streaming is not supported on this PC.")
+                }
 
                 Label {
                     width: parent.width
@@ -1723,13 +2064,7 @@ Flickable {
                         // This is called on init, so only reset to default bitrate when checked state changes.
                         if (StreamingPreferences.enableYUV444 != checked) {
                             StreamingPreferences.enableYUV444 = checked
-                            if (StreamingPreferences.autoAdjustBitrate) {
-                                StreamingPreferences.bitrateKbps = StreamingPreferences.getDefaultBitrate(StreamingPreferences.width,
-                                                                                                          StreamingPreferences.height,
-                                                                                                          StreamingPreferences.fps,
-                                                                                                          StreamingPreferences.enableYUV444);
-                                slider.value = StreamingPreferences.bitrateKbps
-                            }
+                            updateBitrateIfAuto()
                         }
                     }
 

@@ -27,6 +27,8 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
       m_StreamWidth(streamWidth),
       m_StreamHeight(streamHeight),
       m_AbsoluteMouseMode(prefs.absoluteMouseMode),
+      m_MapCmdToCtrl(prefs.mapCmdToCtrl),
+      m_AlwaysShowCursor(prefs.alwaysShowCursor),
       m_AbsoluteTouchMode(prefs.absoluteTouchMode),
       m_DisabledTouchFeedback(false),
       m_LeftButtonReleaseTimer(0),
@@ -134,6 +136,16 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].keyCode = SDLK_k;
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].scanCode = SDL_SCANCODE_K;
     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();
+
+    m_SpecialKeyCombos[KeyComboToggleMetalFx].keyCombo = KeyComboToggleMetalFx;
+    m_SpecialKeyCombos[KeyComboToggleMetalFx].keyCode = SDLK_u;
+    m_SpecialKeyCombos[KeyComboToggleMetalFx].scanCode = SDL_SCANCODE_U;
+    m_SpecialKeyCombos[KeyComboToggleMetalFx].enabled = true;
+
+    m_SpecialKeyCombos[KeyComboToggleFrameGen].keyCombo = KeyComboToggleFrameGen;
+    m_SpecialKeyCombos[KeyComboToggleFrameGen].keyCode = SDLK_g;
+    m_SpecialKeyCombos[KeyComboToggleFrameGen].scanCode = SDL_SCANCODE_G;
+    m_SpecialKeyCombos[KeyComboToggleFrameGen].enabled = true;
 
     m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
     m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
@@ -389,9 +401,29 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
     return true;
 }
 
+void SdlInputHandler::applyCursorVisibility()
+{
+    SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, m_AlwaysShowCursor ? "1" : "0");
+
+    m_MouseCursorCapturedVisibilityState = m_AlwaysShowCursor ? SDL_ENABLE : SDL_DISABLE;
+
+    if (isCaptureActive()) {
+        SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
+    }
+}
+
+void SdlInputHandler::setAlwaysShowCursor(bool enabled)
+{
+    m_AlwaysShowCursor = enabled;
+    applyCursorVisibility();
+}
+
 void SdlInputHandler::setCaptureActive(bool active)
 {
     if (active) {
+        SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, m_AlwaysShowCursor ? "1" : "0");
+        m_MouseCursorCapturedVisibilityState = m_AlwaysShowCursor ? SDL_ENABLE : SDL_DISABLE;
+
         // If we're in relative mode, try to activate SDL's relative mouse mode
         if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
             // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor

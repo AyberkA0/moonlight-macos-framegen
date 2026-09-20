@@ -418,8 +418,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
             fprintf(stderr, "Warning: Bitrate is out of the supported range (500 - 500000 Kbps). Performance may suffer!\n");
         }
     } else if (displaySet || parser.isSet("fps")) {
-        preferences->bitrateKbps = preferences->getDefaultBitrate(
-            preferences->width, preferences->height, preferences->fps, preferences->enableYUV444);
+        preferences->bitrateKbps = preferences->getEffectiveDefaultBitrate();
     }
 
     // Resolve --packet-size option
@@ -560,7 +559,6 @@ void ListCommandLineParser::parse(const QStringList &args)
     }
 
     parser.handleUnknownOptions();
-
 
     m_PrintCSV = parser.isSet("csv");
     m_Verbose = parser.isSet("verbose");

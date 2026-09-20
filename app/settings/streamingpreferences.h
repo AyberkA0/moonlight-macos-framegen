@@ -14,6 +14,9 @@ public:
     Q_INVOKABLE static int
     getDefaultBitrate(int width, int height, int fps, bool yuv444);
 
+    Q_INVOKABLE int
+    getEffectiveDefaultBitrate() const;
+
     Q_INVOKABLE void save();
 
     void reload();
@@ -119,10 +122,21 @@ public:
     };
     Q_ENUM(CaptureSysKeysMode);
 
+    enum FrameGenMode
+    {
+        FG_MODE_OFF             = 0,
+        FG_MODE_TEMPORAL_BLEND  = 1,
+        FG_MODE_OPTICAL_FLOW    = 2,
+        FG_MODE_VT_LOW_LATENCY  = 3,
+        FG_MODE_METALFX         = 4
+    };
+    Q_ENUM(FrameGenMode);
+
     Q_PROPERTY(int width MEMBER width NOTIFY displayModeChanged)
     Q_PROPERTY(int height MEMBER height NOTIFY displayModeChanged)
     Q_PROPERTY(int fps MEMBER fps NOTIFY displayModeChanged)
     Q_PROPERTY(int bitrateKbps MEMBER bitrateKbps NOTIFY bitrateChanged)
+    Q_PROPERTY(int effectiveDefaultBitrate READ getEffectiveDefaultBitrate NOTIFY effectiveDefaultBitrateChanged)
     Q_PROPERTY(bool unlockBitrate MEMBER unlockBitrate NOTIFY unlockBitrateChanged)
     Q_PROPERTY(bool autoAdjustBitrate MEMBER autoAdjustBitrate NOTIFY autoAdjustBitrateChanged)
     Q_PROPERTY(bool enableVsync MEMBER enableVsync NOTIFY enableVsyncChanged)
@@ -150,6 +164,8 @@ public:
     Q_PROPERTY(WindowMode recommendedFullScreenMode MEMBER recommendedFullScreenMode CONSTANT)
     Q_PROPERTY(UIDisplayMode uiDisplayMode MEMBER uiDisplayMode NOTIFY uiDisplayModeChanged)
     Q_PROPERTY(bool swapMouseButtons MEMBER swapMouseButtons NOTIFY mouseButtonsChanged)
+    Q_PROPERTY(bool mapCmdToCtrl MEMBER mapCmdToCtrl NOTIFY mapCmdToCtrlChanged)
+    Q_PROPERTY(bool alwaysShowCursor MEMBER alwaysShowCursor NOTIFY alwaysShowCursorChanged)
     Q_PROPERTY(bool muteOnFocusLoss MEMBER muteOnFocusLoss NOTIFY muteOnFocusLossChanged)
     Q_PROPERTY(bool backgroundGamepad MEMBER backgroundGamepad NOTIFY backgroundGamepadChanged)
     Q_PROPERTY(bool reverseScrollDirection MEMBER reverseScrollDirection NOTIFY reverseScrollDirectionChanged)
@@ -157,6 +173,24 @@ public:
     Q_PROPERTY(bool keepAwake MEMBER keepAwake NOTIFY keepAwakeChanged)
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
+    Q_PROPERTY(bool enableMetalFx MEMBER enableMetalFx NOTIFY enableMetalFxChanged)
+    Q_PROPERTY(int metalFxSourceWidth MEMBER metalFxSourceWidth NOTIFY metalFxSourceResolutionChanged)
+    Q_PROPERTY(int metalFxSourceHeight MEMBER metalFxSourceHeight NOTIFY metalFxSourceResolutionChanged)
+    Q_PROPERTY(FrameGenMode frameGenMode MEMBER frameGenMode NOTIFY frameGenModeChanged)
+    Q_PROPERTY(bool enableFrameGen READ getEnableFrameGen WRITE setEnableFrameGen NOTIFY frameGenModeChanged)
+    Q_PROPERTY(int frameGenSourceFps MEMBER frameGenSourceFps NOTIFY frameGenSourceFpsChanged)
+
+    bool getEnableFrameGen() const {
+        return frameGenMode != FG_MODE_OFF;
+    }
+
+    void setEnableFrameGen(bool enable) {
+        FrameGenMode newMode = enable ? FG_MODE_METALFX : FG_MODE_OFF;
+        if (frameGenMode != newMode) {
+            frameGenMode = newMode;
+            emit frameGenModeChanged();
+        }
+    }
 
     Q_INVOKABLE bool retranslate();
 
@@ -183,6 +217,8 @@ public:
     bool detectNetworkBlocking;
     bool showPerformanceOverlay;
     bool swapMouseButtons;
+    bool mapCmdToCtrl;
+    bool alwaysShowCursor;
     bool muteOnFocusLoss;
     bool backgroundGamepad;
     bool reverseScrollDirection;
@@ -200,10 +236,16 @@ public:
     Language language;
     CaptureSysKeysMode captureSysKeysMode;
     RendererSelection rendererSelection;
+    bool enableMetalFx;
+    int metalFxSourceWidth;
+    int metalFxSourceHeight;
+    FrameGenMode frameGenMode;
+    int frameGenSourceFps;
 
 signals:
     void displayModeChanged();
     void bitrateChanged();
+    void effectiveDefaultBitrateChanged();
     void unlockBitrateChanged();
     void autoAdjustBitrateChanged();
     void enableVsyncChanged();
@@ -230,6 +272,8 @@ signals:
     void detectNetworkBlockingChanged();
     void showPerformanceOverlayChanged();
     void mouseButtonsChanged();
+    void mapCmdToCtrlChanged();
+    void alwaysShowCursorChanged();
     void muteOnFocusLossChanged();
     void backgroundGamepadChanged();
     void reverseScrollDirectionChanged();
@@ -238,6 +282,10 @@ signals:
     void keepAwakeChanged();
     void languageChanged();
     void rendererSelectionChanged();
+    void enableMetalFxChanged();
+    void metalFxSourceResolutionChanged();
+    void frameGenModeChanged();
+    void frameGenSourceFpsChanged();
 
 private:
     explicit StreamingPreferences(QQmlEngine *qmlEngine);

@@ -218,6 +218,28 @@ public:
         return 0;
     }
 
+    enum FrameGenState {
+        FG_STATE_OFF = 0,
+        FG_STATE_ACTIVE,
+        FG_STATE_BLEND,
+        FG_STATE_WARMUP,
+        FG_STATE_NEEDS_RESTART,
+        FG_STATE_CALIBRATING,
+    };
+
+    virtual bool getMetalFxStats(int* inW, int* inH, int* outW, int* outH, int* fgMode, uint32_t* interpFrames, double* displayFps, int* upscaleEngine = nullptr, int* fgState = nullptr) {
+        Q_UNUSED(inW);
+        Q_UNUSED(inH);
+        Q_UNUSED(outW);
+        Q_UNUSED(outH);
+        Q_UNUSED(fgMode);
+        Q_UNUSED(interpFrames);
+        Q_UNUSED(displayFps);
+        Q_UNUSED(upscaleEngine);
+        Q_UNUSED(fgState);
+        return false;
+    }
+
     virtual int getDecoderColorspace() {
         // Rec 601 is default
         return COLORSPACE_REC_601;

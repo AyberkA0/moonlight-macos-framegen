@@ -44,6 +44,8 @@
 #define SER_DETECTNETBLOCKING "detectnetblocking"
 #define SER_SHOWPERFOVERLAY "showperfoverlay"
 #define SER_SWAPMOUSEBUTTONS "swapmousebuttons"
+#define SER_MAPCMDTOCTRL "mapcmdtoctrl"
+#define SER_ALWAYSSHOWCURSOR "alwaysshowcursor"
 #define SER_MUTEONFOCUSLOSS "muteonfocusloss"
 #define SER_BACKGROUNDGAMEPAD "backgroundgamepad"
 #define SER_REVERSESCROLL "reversescroll"
@@ -52,6 +54,11 @@
 #define SER_KEEPAWAKE "keepawake"
 #define SER_LANGUAGE "language"
 #define SER_RENDERER "renderer"
+#define SER_ENABLEMETALFX "enablemetalfx"
+#define SER_METALFXSRCWIDTH "metalfxsrcwidth"
+#define SER_METALFXSRCHEIGHT "metalfxsrcheight"
+#define SER_FRAMEGENMODE "framegenmode"
+#define SER_FRAMEGEN_SOURCE_FPS "framegensourcefps"
 
 #define CURRENT_DEFAULT_VER 2
 
@@ -63,6 +70,13 @@ StreamingPreferences::StreamingPreferences(QQmlEngine *qmlEngine)
     : m_QmlEngine(qmlEngine)
 {
     reload();
+
+    connect(this, &StreamingPreferences::displayModeChanged, this, &StreamingPreferences::effectiveDefaultBitrateChanged);
+    connect(this, &StreamingPreferences::enableYUV444Changed, this, &StreamingPreferences::effectiveDefaultBitrateChanged);
+    connect(this, &StreamingPreferences::enableMetalFxChanged, this, &StreamingPreferences::effectiveDefaultBitrateChanged);
+    connect(this, &StreamingPreferences::metalFxSourceResolutionChanged, this, &StreamingPreferences::effectiveDefaultBitrateChanged);
+    connect(this, &StreamingPreferences::frameGenModeChanged, this, &StreamingPreferences::effectiveDefaultBitrateChanged);
+    connect(this, &StreamingPreferences::frameGenSourceFpsChanged, this, &StreamingPreferences::effectiveDefaultBitrateChanged);
 }
 
 StreamingPreferences* StreamingPreferences::get(QQmlEngine *qmlEngine)
@@ -126,9 +140,38 @@ void StreamingPreferences::reload()
     height = settings.value(SER_HEIGHT, 720).toInt();
     fps = settings.value(SER_FPS, 60).toInt();
     enableYUV444 = settings.value(SER_YUV444, false).toBool();
-    bitrateKbps = settings.value(SER_BITRATE, getDefaultBitrate(width, height, fps, enableYUV444)).toInt();
+
+#ifdef Q_OS_DARWIN
+    enableMetalFx = settings.value(SER_ENABLEMETALFX, true).toBool();
+    metalFxSourceWidth = settings.value(SER_METALFXSRCWIDTH, 1662).toInt();
+    metalFxSourceHeight = settings.value(SER_METALFXSRCHEIGHT, 1080).toInt();
+    int savedFg = settings.value(SER_FRAMEGENMODE, static_cast<int>(FrameGenMode::FG_MODE_OFF)).toInt();
+    if (savedFg == static_cast<int>(FrameGenMode::FG_MODE_OFF)) {
+        frameGenMode = FrameGenMode::FG_MODE_OFF;
+    }
+    else if (savedFg == static_cast<int>(FrameGenMode::FG_MODE_VT_LOW_LATENCY)) {
+        frameGenMode = FrameGenMode::FG_MODE_VT_LOW_LATENCY;
+    }
+    else {
+        frameGenMode = FrameGenMode::FG_MODE_METALFX;
+    }
+    frameGenSourceFps = settings.value(SER_FRAMEGEN_SOURCE_FPS, 30).toInt();
+#else
+    enableMetalFx = settings.value(SER_ENABLEMETALFX, false).toBool();
+    metalFxSourceWidth = settings.value(SER_METALFXSRCWIDTH, 0).toInt();
+    metalFxSourceHeight = settings.value(SER_METALFXSRCHEIGHT, 0).toInt();
+    frameGenMode = FrameGenMode::FG_MODE_OFF;
+    frameGenSourceFps = 0;
+#endif
+
     unlockBitrate = settings.value(SER_UNLOCK_BITRATE, false).toBool();
     autoAdjustBitrate = settings.value(SER_AUTOADJUSTBITRATE, true).toBool();
+    if (autoAdjustBitrate || !settings.contains(SER_BITRATE)) {
+        bitrateKbps = getEffectiveDefaultBitrate();
+    }
+    else {
+        bitrateKbps = settings.value(SER_BITRATE, getEffectiveDefaultBitrate()).toInt();
+    }
     enableVsync = settings.value(SER_VSYNC, true).toBool();
     gameOptimizations = settings.value(SER_GAMEOPTS, true).toBool();
     playAudioOnHost = settings.value(SER_HOSTAUDIO, false).toBool();
@@ -146,6 +189,8 @@ void StreamingPreferences::reload()
     showPerformanceOverlay = settings.value(SER_SHOWPERFOVERLAY, false).toBool();
     packetSize = settings.value(SER_PACKETSIZE, 0).toInt();
     swapMouseButtons = settings.value(SER_SWAPMOUSEBUTTONS, false).toBool();
+    mapCmdToCtrl = settings.value(SER_MAPCMDTOCTRL, false).toBool();
+    alwaysShowCursor = settings.value(SER_ALWAYSSHOWCURSOR, false).toBool();
     muteOnFocusLoss = settings.value(SER_MUTEONFOCUSLOSS, false).toBool();
     backgroundGamepad = settings.value(SER_BACKGROUNDGAMEPAD, false).toBool();
     reverseScrollDirection = settings.value(SER_REVERSESCROLL, false).toBool();
@@ -171,7 +216,6 @@ void StreamingPreferences::reload()
                                                                                                                  : UIDisplayMode::UI_MAXIMIZED)).toInt());
     language = static_cast<Language>(settings.value(SER_LANGUAGE,
                                                     static_cast<int>(Language::LANG_AUTO)).toInt());
-
 
     // Perform default settings updates as required based on last default version
     if (defaultVer < 1) {
@@ -356,12 +400,19 @@ void StreamingPreferences::save()
     settings.setValue(SER_LANGUAGE, static_cast<int>(language));
     settings.setValue(SER_DEFAULTVER, CURRENT_DEFAULT_VER);
     settings.setValue(SER_SWAPMOUSEBUTTONS, swapMouseButtons);
+    settings.setValue(SER_MAPCMDTOCTRL, mapCmdToCtrl);
+    settings.setValue(SER_ALWAYSSHOWCURSOR, alwaysShowCursor);
     settings.setValue(SER_MUTEONFOCUSLOSS, muteOnFocusLoss);
     settings.setValue(SER_BACKGROUNDGAMEPAD, backgroundGamepad);
     settings.setValue(SER_REVERSESCROLL, reverseScrollDirection);
     settings.setValue(SER_SWAPFACEBUTTONS, swapFaceButtons);
     settings.setValue(SER_CAPTURESYSKEYS, captureSysKeysMode);
     settings.setValue(SER_KEEPAWAKE, keepAwake);
+    settings.setValue(SER_ENABLEMETALFX, enableMetalFx);
+    settings.setValue(SER_METALFXSRCWIDTH, metalFxSourceWidth);
+    settings.setValue(SER_METALFXSRCHEIGHT, metalFxSourceHeight);
+    settings.setValue(SER_FRAMEGENMODE, static_cast<int>(frameGenMode));
+    settings.setValue(SER_FRAMEGEN_SOURCE_FPS, frameGenSourceFps);
 }
 
 int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool yuv444)
@@ -419,3 +470,25 @@ int StreamingPreferences::getDefaultBitrate(int width, int height, int fps, bool
 
     return qRound(resolutionFactor * frameRateFactor) * 1000;
 }
+
+int StreamingPreferences::getEffectiveDefaultBitrate() const
+{
+    int effWidth = width;
+    int effHeight = height;
+#ifdef Q_OS_DARWIN
+    if (enableMetalFx && metalFxSourceWidth > 0 && metalFxSourceHeight > 0) {
+        effWidth = metalFxSourceWidth;
+        effHeight = metalFxSourceHeight;
+    }
+#endif
+
+    int effFps = fps;
+#ifdef Q_OS_DARWIN
+    if (frameGenMode != FG_MODE_OFF) {
+        effFps = (frameGenSourceFps > 0) ? frameGenSourceFps : 30;
+    }
+#endif
+
+    return getDefaultBitrate(effWidth, effHeight, effFps, enableYUV444);
+}
+

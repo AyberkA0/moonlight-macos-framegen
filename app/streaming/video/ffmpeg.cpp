@@ -974,12 +974,104 @@ void FFmpegVideoDecoder::stringifyVideoStats(VIDEO_STATS& stats, char* output, i
 
         offset += ret;
     }
+
+#ifdef Q_OS_DARWIN
+    ret = snprintf(&output[offset],
+                   length - offset,
+                   "Active Renderer: %s\n",
+                   m_FrontendRenderer ? m_FrontendRenderer->getRendererName() : "Unknown");
+    if (ret > 0 && ret < length - offset) {
+        offset += ret;
+    }
+
+    int inW = 0, inH = 0, outW = 0, outH = 0, fgMode = 0, upscaleEngine = 0;
+    uint32_t interpFrames = 0;
+    double displayFps = 0.0;
+    int fgState = IFFmpegRenderer::FG_STATE_OFF;
+    if (m_FrontendRenderer && m_FrontendRenderer->getMetalFxStats(&inW, &inH, &outW, &outH, &fgMode, &interpFrames, &displayFps, &upscaleEngine, &fgState)) {
+        const char* fgStr = "Off";
+        if (fgMode == StreamingPreferences::FG_MODE_TEMPORAL_BLEND) {
+            fgStr = "Mode A (Temporal Blend)";
+        } else if (fgMode == StreamingPreferences::FG_MODE_OPTICAL_FLOW) {
+            fgStr = "Mode B (Optical Flow)";
+        } else if (fgMode == StreamingPreferences::FG_MODE_VT_LOW_LATENCY) {
+            switch (fgState) {
+            case IFFmpegRenderer::FG_STATE_ACTIVE:
+                fgStr = "Mode C (VT Low-Latency) - ACTIVE";
+                break;
+            case IFFmpegRenderer::FG_STATE_BLEND:
+                fgStr = "Mode C missed its deadline - blending instead";
+                break;
+            case IFFmpegRenderer::FG_STATE_NEEDS_RESTART:
+                fgStr = "Enabled, but this stream was started without it - restart the stream";
+                break;
+            default:
+                fgStr = "Mode C (VT Low-Latency)";
+                break;
+            }
+        } else if (fgMode == StreamingPreferences::FG_MODE_METALFX) {
+            switch (fgState) {
+            case IFFmpegRenderer::FG_STATE_ACTIVE:
+                fgStr = "MetalFX Interpolator - ACTIVE";
+                break;
+            case IFFmpegRenderer::FG_STATE_WARMUP:
+                fgStr = "MetalFX Interpolator - warming up";
+                break;
+            case IFFmpegRenderer::FG_STATE_BLEND:
+                fgStr = "MetalFX Interpolator unavailable - blending instead";
+                break;
+            case IFFmpegRenderer::FG_STATE_NEEDS_RESTART:
+                fgStr = "Enabled, but this stream was started without it - restart the stream";
+                break;
+            case IFFmpegRenderer::FG_STATE_CALIBRATING:
+                fgStr = "Paused - calibrating the GUI mask";
+                break;
+            default:
+                fgStr = "Off";
+                break;
+            }
+        }
+        if (upscaleEngine == 1) {
+            ret = snprintf(&output[offset],
+                           length - offset,
+                           "Upscaling: MetalFX Spatial - %s (%dx%d -> %dx%d)\n",
+                           (inW > 0 && outW > 0) ? "ACTIVE" : "Pending",
+                           inW, inH, outW, outH);
+        }
+        else {
+            ret = snprintf(&output[offset], length - offset, "Upscaling: Off\n");
+        }
+        if (ret > 0 && ret < length - offset) {
+            offset += ret;
+        }
+        ret = snprintf(&output[offset],
+                       length - offset,
+                       "Frame Generation: %s\n"
+                       "Screen Display FPS: %.2f FPS (Generated Frames: %u)\n",
+                       fgStr,
+                       displayFps > 0 ? displayFps : stats.renderedFps,
+                       interpFrames);
+        if (ret > 0 && ret < length - offset) {
+            offset += ret;
+        }
+    } else {
+        auto prefs = StreamingPreferences::get();
+        if (prefs->enableMetalFx || prefs->frameGenMode != StreamingPreferences::FG_MODE_OFF) {
+            ret = snprintf(&output[offset],
+                           length - offset,
+                           "MetalFX upscaling / frame generation need the Metal renderer, which is not active! Select 'Metal' as the Renderer in Settings.\n");
+            if (ret > 0 && ret < length - offset) {
+                offset += ret;
+            }
+        }
+    }
+#endif
 }
 
 void FFmpegVideoDecoder::logVideoStats(VIDEO_STATS& stats, const char* title)
 {
     if (stats.renderedFps > 0 || stats.renderedFrames != 0) {
-        char videoStatsStr[512];
+        char videoStatsStr[1024];
         stringifyVideoStats(stats, videoStatsStr, sizeof(videoStatsStr));
 
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -1007,7 +1099,15 @@ IFFmpegRenderer* FFmpegVideoDecoder::createHwAccelRenderer(const AVCodecHWConfig
 #endif
 #ifdef Q_OS_DARWIN
         case AV_HWDEVICE_TYPE_VIDEOTOOLBOX:
-            // Prefer the libplacebo (on MoltenVK) renderer unless explicitly opted out
+            {
+                auto prefs = StreamingPreferences::get();
+                if (params->renderer == StreamingPreferences::RS_METAL ||
+                    (params->renderer == StreamingPreferences::RS_AUTO &&
+                     (prefs->enableMetalFx ||
+                      prefs->frameGenMode != StreamingPreferences::FG_MODE_OFF))) {
+                    return VTMetalRendererFactory::createRenderer(true);
+                }
+            }
 #ifdef HAVE_LIBPLACEBO_VULKAN
             if (params->renderer == StreamingPreferences::RS_AUTO || params->renderer == StreamingPreferences::RS_VULKAN) {
                 return new PlVkRenderer(hwDecodeCfg->device_type);

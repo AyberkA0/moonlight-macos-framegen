@@ -73,18 +73,17 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
         break;
 
     case KeyComboToggleCursorHide:
-        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                    "Detected show mouse combo");
+    {
+        auto prefs = StreamingPreferences::get();
+        prefs->alwaysShowCursor = !prefs->alwaysShowCursor;
+        emit prefs->alwaysShowCursorChanged();
+        setAlwaysShowCursor(prefs->alwaysShowCursor);
 
-        if (!SDL_GetRelativeMouseMode()) {
-            m_MouseCursorCapturedVisibilityState = !m_MouseCursorCapturedVisibilityState;
-            SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
-        }
-        else {
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                        "Cursor can only be shown in remote desktop mouse mode");
-        }
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected show mouse combo: cursor is now %s",
+                    prefs->alwaysShowCursor ? "always shown" : "hidden while streaming");
         break;
+    }
 
     case KeyComboToggleMinimize:
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -168,6 +167,45 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
         updateKeyboardGrabState();
         break;
 
+    case KeyComboToggleMetalFx:
+    {
+        auto prefs = StreamingPreferences::get();
+        prefs->enableMetalFx = !prefs->enableMetalFx;
+        emit prefs->enableMetalFxChanged();
+
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected MetalFX toggle combo: now %s",
+                    prefs->enableMetalFx ? "MetalFX Spatial" : "Off");
+        break;
+    }
+
+    case KeyComboToggleFrameGen:
+    {
+        auto prefs = StreamingPreferences::get();
+
+        const char* modeName;
+        switch (prefs->frameGenMode) {
+        case StreamingPreferences::FG_MODE_OFF:
+            prefs->frameGenMode = StreamingPreferences::FG_MODE_METALFX;
+            modeName = "MetalFX interpolator";
+            break;
+        case StreamingPreferences::FG_MODE_METALFX:
+            prefs->frameGenMode = StreamingPreferences::FG_MODE_VT_LOW_LATENCY;
+            modeName = "Mode C (VT low-latency)";
+            break;
+        default:
+            prefs->frameGenMode = StreamingPreferences::FG_MODE_OFF;
+            modeName = "off";
+            break;
+        }
+        emit prefs->frameGenModeChanged();
+
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                    "Detected Frame Generation toggle combo: now %s",
+                    modeName);
+        break;
+    }
+
     default:
         Q_UNREACHABLE();
     }
@@ -185,11 +223,46 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         return;
     }
 
-    // Check for our special key combos
+    static uint32_t s_CalibrationPendingTime = 0;
+
+    bool isCalibComboModifiers = ((event->keysym.mod & KMOD_CTRL) || (event->keysym.mod & KMOD_GUI)) &&
+                                 (event->keysym.mod & KMOD_ALT) &&
+                                 (event->keysym.mod & KMOD_SHIFT);
+
+    if (event->state == SDL_PRESSED && isCalibComboModifiers) {
+        if (event->keysym.sym == SDLK_k || event->keysym.scancode == SDL_SCANCODE_K) {
+            s_CalibrationPendingTime = SDL_GetTicks();
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "[GUI-CALIB] Detected Ctrl/Cmd+Option+Shift+K: starting calibration with default tolerance 1 (press 0-9 to adjust)...");
+            extern void triggerMetalGuiCalibration(int tolerance);
+            triggerMetalGuiCalibration(1);
+            return;
+        }
+
+        int tolerance = -1;
+        if (event->keysym.sym >= SDLK_0 && event->keysym.sym <= SDLK_9) {
+            tolerance = event->keysym.sym - SDLK_0;
+        } else if (event->keysym.sym >= SDLK_KP_0 && event->keysym.sym <= SDLK_KP_9) {
+            tolerance = event->keysym.sym - SDLK_KP_0;
+        } else if (event->keysym.scancode >= SDL_SCANCODE_1 && event->keysym.scancode <= SDL_SCANCODE_9) {
+            tolerance = event->keysym.scancode - SDL_SCANCODE_1 + 1;
+        } else if (event->keysym.scancode == SDL_SCANCODE_0 || event->keysym.scancode == SDL_SCANCODE_KP_0) {
+            tolerance = 0;
+        }
+
+        if (tolerance >= 0) {
+            extern void triggerMetalGuiCalibration(int tolerance);
+            triggerMetalGuiCalibration(tolerance);
+            s_CalibrationPendingTime = 0;
+            return;
+        }
+    }
+
     if ((event->state == SDL_PRESSED) &&
             (event->keysym.mod & KMOD_CTRL) &&
             (event->keysym.mod & KMOD_ALT) &&
             (event->keysym.mod & KMOD_SHIFT)) {
+
         // First we test the SDLK combos for matches,
         // that way we ensure that latin keyboard users
         // can match to the key they see on their keyboards.
@@ -216,6 +289,29 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         }
     }
 
+    if (event->state == SDL_PRESSED && s_CalibrationPendingTime != 0) {
+        if (SDL_GetTicks() - s_CalibrationPendingTime < 3000) {
+            int tolerance = -1;
+            if (event->keysym.sym >= SDLK_0 && event->keysym.sym <= SDLK_9) {
+                tolerance = event->keysym.sym - SDLK_0;
+            } else if (event->keysym.sym >= SDLK_KP_0 && event->keysym.sym <= SDLK_KP_9) {
+                tolerance = event->keysym.sym - SDLK_KP_0;
+            } else if (event->keysym.scancode >= SDL_SCANCODE_1 && event->keysym.scancode <= SDL_SCANCODE_9) {
+                tolerance = event->keysym.scancode - SDL_SCANCODE_1 + 1;
+            } else if (event->keysym.scancode == SDL_SCANCODE_0 || event->keysym.scancode == SDL_SCANCODE_KP_0) {
+                tolerance = 0;
+            }
+            if (tolerance >= 0) {
+                extern void triggerMetalGuiCalibration(int tolerance);
+                triggerMetalGuiCalibration(tolerance);
+                s_CalibrationPendingTime = 0;
+                return;
+            }
+        } else {
+            s_CalibrationPendingTime = 0;
+        }
+    }
+
     // Set modifier flags
     modifiers = 0;
     if (event->keysym.mod & KMOD_CTRL) {
@@ -228,7 +324,10 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         modifiers |= MODIFIER_SHIFT;
     }
     if (event->keysym.mod & KMOD_GUI) {
-        if (isSystemKeyCaptureActive()) {
+        if (m_MapCmdToCtrl) {
+            modifiers |= MODIFIER_CTRL;
+        }
+        else if (isSystemKeyCaptureActive()) {
             modifiers |= MODIFIER_META;
         }
     }
@@ -373,12 +472,20 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 keyCode = 0xA5;
                 break;
             case SDL_SCANCODE_LGUI:
+                if (m_MapCmdToCtrl) {
+                    keyCode = 0xA2;
+                    break;
+                }
                 if (!isSystemKeyCaptureActive()) {
                     return;
                 }
                 keyCode = 0x5B;
                 break;
             case SDL_SCANCODE_RGUI:
+                if (m_MapCmdToCtrl) {
+                    keyCode = 0xA3;
+                    break;
+                }
                 if (!isSystemKeyCaptureActive()) {
                     return;
                 }
