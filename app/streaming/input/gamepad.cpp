@@ -23,6 +23,13 @@
 #define ML_HAPTIC_SIMPLE_RUMBLE     (1U << 17)
 #define ML_HAPTIC_GC_TRIGGER_RUMBLE (1U << 18)
 
+// Fork-specific controller arrival hints (not part of upstream moonlight-common-c).
+// They live in otherwise unused high bits of the 16-bit capabilities field and tell
+// our Sunshine fork exactly which PlayStation model to emulate. Must match
+// CCAP_HINT_PREFER_DS4/DS5 in Sunshine's src/platform/common.h.
+#define LI_CCAP_HINT_PREFER_DS4 0x4000
+#define LI_CCAP_HINT_PREFER_DS5 0x8000
+
 const int SdlInputHandler::k_ButtonMap[] = {
     A_FLAG, B_FLAG, X_FLAG, Y_FLAG,
     BACK_FLAG, SPECIAL_FLAG, PLAY_FLAG,
@@ -728,6 +735,35 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
                 type = LI_CTYPE_UNKNOWN;
             }
             break;
+        }
+
+        // Apply the user's "Report gamepads to host as" override. The protocol only knows
+        // controller families, so for PS4 vs PS5 we also set a capability hint bit that our
+        // Sunshine fork reads (unmodified hosts ignore it and simply see a PlayStation pad).
+        switch (m_GamepadTypeOverride) {
+        case StreamingPreferences::GTO_XBOX:
+            type = LI_CTYPE_XBOX;
+            break;
+        case StreamingPreferences::GTO_PS4:
+            type = LI_CTYPE_PS;
+            capabilities |= LI_CCAP_HINT_PREFER_DS4;
+            break;
+        case StreamingPreferences::GTO_PS5:
+            type = LI_CTYPE_PS;
+            capabilities |= LI_CCAP_HINT_PREFER_DS5;
+            break;
+        case StreamingPreferences::GTO_NINTENDO:
+            type = LI_CTYPE_NINTENDO;
+            break;
+        case StreamingPreferences::GTO_AUTO:
+        default:
+            break;
+        }
+
+        if (m_GamepadTypeOverride != StreamingPreferences::GTO_AUTO) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                        "Gamepad %d reported to host as type %d (capabilities: 0x%x) due to user override",
+                        i, type, capabilities);
         }
 
         // If this is a PlayStation controller that doesn't have a touchpad button mapped,

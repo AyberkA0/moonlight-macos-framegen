@@ -321,6 +321,13 @@ StreamCommandLineParser::StreamCommandLineParser()
         {"fullscreen", StreamingPreferences::CSK_FULLSCREEN},
         {"always",     StreamingPreferences::CSK_ALWAYS},
     };
+    m_GamepadTypeOverrideMap = {
+        {"auto",     StreamingPreferences::GTO_AUTO},
+        {"xbox",     StreamingPreferences::GTO_XBOX},
+        {"ps4",      StreamingPreferences::GTO_PS4},
+        {"ps5",      StreamingPreferences::GTO_PS5},
+        {"nintendo", StreamingPreferences::GTO_NINTENDO},
+    };
 }
 
 StreamCommandLineParser::~StreamCommandLineParser()
@@ -369,6 +376,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
     parser.addToggleOption("hdr", "HDR streaming");
     parser.addToggleOption("yuv444", "YUV 4:4:4 sampling, if supported");
     parser.addChoiceOption("capture-system-keys", "capture system key combos", m_CaptureSysKeysModeMap.keys());
+    parser.addChoiceOption("gamepad-type", "controller type reported to the host", m_GamepadTypeOverrideMap.keys());
     parser.addChoiceOption("video-codec", "video codec", m_VideoCodecMap.keys());
     parser.addChoiceOption("video-decoder", "video decoder", m_VideoDecoderMap.keys());
 
@@ -493,6 +501,11 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
     // Resolve --capture-system-keys option
     if (parser.isSet("capture-system-keys")) {
         preferences->captureSysKeysMode = mapValue(m_CaptureSysKeysModeMap, parser.getChoiceOptionValue("capture-system-keys"));
+    }
+
+    // Resolve --gamepad-type option
+    if (parser.isSet("gamepad-type")) {
+        preferences->gamepadTypeOverride = mapValue(m_GamepadTypeOverrideMap, parser.getChoiceOptionValue("gamepad-type"));
     }
 
     // Resolve --video-codec option

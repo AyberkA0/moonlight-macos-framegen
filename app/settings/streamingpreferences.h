@@ -122,6 +122,18 @@ public:
     };
     Q_ENUM(CaptureSysKeysMode);
 
+    // Which controller type to report to the host for every connected gamepad,
+    // regardless of the physical controller (e.g. present an 8BitDo pad as a DualShock 4).
+    enum GamepadTypeOverride
+    {
+        GTO_AUTO     = 0,
+        GTO_XBOX     = 1,
+        GTO_PS4      = 2,
+        GTO_PS5      = 3,
+        GTO_NINTENDO = 4,
+    };
+    Q_ENUM(GamepadTypeOverride);
+
     enum FrameGenMode
     {
         FG_MODE_OFF             = 0,
@@ -170,6 +182,7 @@ public:
     Q_PROPERTY(bool backgroundGamepad MEMBER backgroundGamepad NOTIFY backgroundGamepadChanged)
     Q_PROPERTY(bool reverseScrollDirection MEMBER reverseScrollDirection NOTIFY reverseScrollDirectionChanged)
     Q_PROPERTY(bool swapFaceButtons MEMBER swapFaceButtons NOTIFY swapFaceButtonsChanged)
+    Q_PROPERTY(GamepadTypeOverride gamepadTypeOverride MEMBER gamepadTypeOverride NOTIFY gamepadTypeOverrideChanged)
     Q_PROPERTY(bool keepAwake MEMBER keepAwake NOTIFY keepAwakeChanged)
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
@@ -223,6 +236,7 @@ public:
     bool backgroundGamepad;
     bool reverseScrollDirection;
     bool swapFaceButtons;
+    GamepadTypeOverride gamepadTypeOverride;
     bool keepAwake;
     int packetSize;
     AudioConfig audioConfig;
@@ -278,6 +292,7 @@ signals:
     void backgroundGamepadChanged();
     void reverseScrollDirectionChanged();
     void swapFaceButtonsChanged();
+    void gamepadTypeOverrideChanged();
     void captureSysKeysModeChanged();
     void keepAwakeChanged();
     void languageChanged();

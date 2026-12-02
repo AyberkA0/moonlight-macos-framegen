@@ -1796,6 +1796,68 @@ Flickable {
                 anchors.fill: parent
                 spacing: 5
 
+                Label {
+                    width: parent.width
+                    id: gamepadTypeOverrideTitle
+                    text: qsTr("Report gamepads to host as")
+                    font.pointSize: 12
+                    wrapMode: Text.Wrap
+                }
+
+                AutoResizingComboBox {
+                    id: gamepadTypeOverrideComboBox
+                    textRole: "text"
+                    model: ListModel {
+                        id: gamepadTypeOverrideListModel
+                        ListElement {
+                            text: qsTr("Automatic (match the physical controller)")
+                            val: StreamingPreferences.GTO_AUTO
+                        }
+                        ListElement {
+                            text: qsTr("Xbox controller")
+                            val: StreamingPreferences.GTO_XBOX
+                        }
+                        ListElement {
+                            text: qsTr("PlayStation 4 (DualShock 4)")
+                            val: StreamingPreferences.GTO_PS4
+                        }
+                        ListElement {
+                            text: qsTr("PlayStation 5 (DualSense)")
+                            val: StreamingPreferences.GTO_PS5
+                        }
+                        ListElement {
+                            text: qsTr("Nintendo Switch Pro Controller")
+                            val: StreamingPreferences.GTO_NINTENDO
+                        }
+                    }
+
+                    // ignore setting the index at first, and actually set it when the component is loaded
+                    Component.onCompleted: {
+                        var saved = StreamingPreferences.gamepadTypeOverride
+                        currentIndex = 0
+                        for (var i = 0; i < gamepadTypeOverrideListModel.count; i++) {
+                            if (gamepadTypeOverrideListModel.get(i).val === saved) {
+                                currentIndex = i
+                                break
+                            }
+                        }
+                    }
+
+                    // ::onActivated must be used, as it only listens for when the index is changed by a human
+                    onActivated: {
+                        StreamingPreferences.gamepadTypeOverride = gamepadTypeOverrideListModel.get(currentIndex).val
+                    }
+
+                    ToolTip.delay: 1000
+                    ToolTip.timeout: 10000
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Controls which kind of virtual controller the host creates for every gamepad connected to this PC, e.g. present an 8BitDo or Xbox pad as a PlayStation controller.") + "
+
+" +
+                                  qsTr("PS4/PS5 selection requires a Sunshine host that understands Moonlight's model hint; other hosts will pick a PlayStation model on their own.") + " " +
+                                  qsTr("Takes effect the next time a gamepad connects or a stream starts.")
+                }
+
                 CheckBox {
                     id: swapFaceButtonsCheck
                     width: parent.width
